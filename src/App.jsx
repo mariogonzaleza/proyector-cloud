@@ -411,8 +411,12 @@ export default function App() {
   // Check junto a "Proyección Oficial INE": (1) las básicas de menos de 100 que no se instalan salen
   // como 1 casilla normal y (2) padrón y lista se distribuyen proporcionalmente en el mayor número de casillas
   // (padrón o lista). Solo afecta esa descarga.
-  const [oficialAjustada, setOficialAjustada] = useState(() => { try { return localStorage.getItem('proyector_oficialAjustada') === '1'; } catch (e) { return false; } });
-  useEffect(() => { try { localStorage.setItem('proyector_oficialAjustada', oficialAjustada ? '1' : '0'); } catch (e) {} }, [oficialAjustada]);
+  // Dos checks independientes de la Proyección Oficial INE (antes era uno solo: proyector_oficialAjustada).
+  const leerCheckOficial = (clave) => { try { const v = localStorage.getItem(clave); return v === null ? localStorage.getItem('proyector_oficialAjustada') === '1' : v === '1'; } catch (e) { return false; } };
+  const [oficialMenores100, setOficialMenores100] = useState(() => leerCheckOficial('proyector_oficialMenores100'));
+  const [oficialProporcional, setOficialProporcional] = useState(() => leerCheckOficial('proyector_oficialProporcional'));
+  useEffect(() => { try { localStorage.setItem('proyector_oficialMenores100', oficialMenores100 ? '1' : '0'); } catch (e) {} }, [oficialMenores100]);
+  useEffect(() => { try { localStorage.setItem('proyector_oficialProporcional', oficialProporcional ? '1' : '0'); } catch (e) {} }, [oficialProporcional]);
   const [reinicioDesbloqueado, setReinicioDesbloqueado] = useState(false);
   // Secciones de menos de 100 asignadas a otra sección: { origen: destino } con claves de 4 dígitos.
   const [seccionesAsignadas, setSeccionesAsignadas] = useState({});
@@ -1916,14 +1920,16 @@ export default function App() {
       }
     });
 
-    // Con el check "ajustada": menos de 100 = 1 casilla y se cuenta el mayor entre padrón y lista.
-    const ajustada = oficialAjustada;
+    // Checks: "menores100" = básica de 1–99 que no se instala sale como 1 casilla;
+    // "proporcional" = se cuenta el mayor entre padrón y lista y ambos se distribuyen en ese número.
+    const menores100 = oficialMenores100;
+    const proporcional = oficialProporcional;
     consolidadoB_C.forEach(r => {
       if (!statsPorSeccion[r.seccion]) return;
       let n = r.countPadron;
-      if (ajustada && !r.asignadaA) {
-        n = Math.max(r.countPadron, r.countLista);
-        if (n === 0 && ((Number(r.padronRestante) || 0) > 0 || (Number(r.listaRestante) || 0) > 0)) n = 1;
+      if (!r.asignadaA) {
+        if (proporcional) n = Math.max(r.countPadron, r.countLista);
+        if (menores100 && n === 0 && r.countPadron === 0 && r.countLista === 0 && ((Number(r.padronRestante) || 0) > 0 || (Number(r.listaRestante) || 0) > 0)) n = 1;
       }
       if (n > 0) {
         statsPorSeccion[r.seccion].basicas = 1;
@@ -1936,7 +1942,7 @@ export default function App() {
       if (statsPorSeccion[secId]) {
         const st = calcularProyeccion(c);
         if (String(c.tipo).startsWith('S')) { statsPorSeccion[secId].especiales += st.totalMesasPadron; } 
-        else { statsPorSeccion[secId].extraordinarias += ajustada ? Math.max(st.totalMesasPadron, st.totalMesasLista) : st.totalMesasPadron; }
+        else { statsPorSeccion[secId].extraordinarias += proporcional ? Math.max(st.totalMesasPadron, st.totalMesasLista) : st.totalMesasPadron; }
       }
     });
 
@@ -2009,15 +2015,20 @@ export default function App() {
       ["", "", "", "", "", "", "", ""]
     ];
 
-    // Casillas y reparto de cada fila. Normal: como siempre (padrón y lista cada uno en sus casillas).
-    // Ajustada: menos de 100 = 1 casilla, y padrón y lista se distribuyen proporcionalmente en el mayor número.
+    // Casillas y reparto de cada fila. Sin checks: como siempre (padrón y lista cada uno en sus casillas).
+    // menores100: básica de 1–99 = 1 casilla con todo. proporcional: padrón y lista se distribuyen en el
+    // mayor número; la lista recibida por asignación va completa a la básica (B), no a las contiguas.
     const casillasDeFila = (row) => {
       let n = Math.max(row.countPadron, row.countLista);
-      if (!ajustada || row.asignadaA || row.categoria === 'ESPECIAL') return { n, dp: row.distPadron, dl: row.distLista };
+      if (row.asignadaA || row.categoria === 'ESPECIAL') return { n, dp: row.distPadron, dl: row.distLista };
       const pad = Number(row.padronRef) || 0, lis = Number(row.listaRef) || 0;
-      if (n === 0 && row.categoria === 'BASICA' && (pad > 0 || lis > 0)) n = 1;
+      if (menores100 && n === 0 && row.categoria === 'BASICA' && (pad > 0 || lis > 0)) return { n: 1, dp: [{ nombre: 'B', valor: pad }], dl: [{ nombre: 'B', valor: lis }] };
+      if (!proporcional || n === 0) return { n, dp: row.distPadron, dl: row.distLista };
       const nombres = Array.from({ length: n }, (_, i) => String(i));
-      return { n, dp: obtenerDistribucionArray(pad, nombres), dl: obtenerDistribucionArray(lis, nombres) };
+      const recibida = row.categoria === 'BASICA' ? (Number(row.listaRecibida) || 0) : 0;
+      const dl = obtenerDistribucionArray(lis - recibida, nombres);
+      if (recibida && dl[0]) dl[0].valor += recibida;
+      return { n, dp: obtenerDistribucionArray(pad, nombres), dl };
     };
 
     filasConsolidadoFinal.forEach(row => {
@@ -2116,7 +2127,7 @@ export default function App() {
     }
 
     window.XLSX.utils.book_append_sheet(wb, ws3, "Extraordinarias");
-    window.XLSX.writeFile(aplicarFuenteInstitucional(wb), `Proyeccion_corte_D${distritoInfo.numero}${ajustada ? '_ajustada' : ''}_${obtenerFechaHoraArchivo()}.xlsx`);
+    window.XLSX.writeFile(aplicarFuenteInstitucional(wb), `Proyeccion_corte_D${distritoInfo.numero}${menores100 ? '_menores100' : ''}${proporcional ? '_proporcional' : ''}_${obtenerFechaHoraArchivo()}.xlsx`);
   };
 
   const exportarReporteObservaciones = () => {
@@ -2956,7 +2967,9 @@ export default function App() {
         if (remLis > 0) {
           countLista = Math.ceil(remLis / BOOTH_LIMIT) || 1;
           const mesas = []; for(let i=0; i<countLista; i++) mesas.push(i===0 ? 'B' : `C${i}`);
-          nomLista = mesas.join(', '); distLista = obtenerDistribucionArray(remLis, mesas);
+          // La lista recibida de secciones asignadas (menos de 100) va completa a la básica, no a las contiguas.
+          nomLista = mesas.join(', '); distLista = obtenerDistribucionArray(remLis - listaRecibida, mesas);
+          if (listaRecibida) distLista[0].valor += listaRecibida;
         }
       }
       
@@ -5456,25 +5469,28 @@ export default function App() {
                                          <Download className="w-6 h-6 text-pink-200 shrink-0" />
                                          <span className="text-left leading-tight">
                                              <span className="block text-sm font-black uppercase">Proyección Oficial INE</span>
-                                             <span className="block text-[9px] font-bold uppercase text-pink-200 tracking-wide">{oficialAjustada ? 'Versión ajustada' : 'Envío oficial a Junta Local'}</span>
+                                             <span className="block text-[9px] font-bold uppercase text-pink-200 tracking-wide">{(oficialMenores100 || oficialProporcional) ? 'Versión ajustada' : 'Envío oficial a Junta Local'}</span>
                                          </span>
                                      </button>
-                                     <div className="flex items-center gap-2 px-1 w-0 min-w-full">
-                                         <button type="button" role="switch" aria-checked={oficialAjustada} onClick={() => setOficialAjustada(v => !v)} className="flex items-center gap-2 group text-left">
-                                             <span className={`relative inline-flex shrink-0 w-8 h-[18px] rounded-full transition-colors ${oficialAjustada ? 'bg-pink-600' : 'bg-slate-300 group-hover:bg-slate-400'}`}>
-                                                 <span className={`absolute top-[2px] left-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-transform ${oficialAjustada ? 'translate-x-[14px]' : ''}`} />
+                                     {[
+                                         { valor: oficialMenores100, set: setOficialMenores100, texto: 'Incluir menores de 100', ayuda: 'Las básicas de menos de 100 electores que no se instalan salen como una casilla normal.' },
+                                         { valor: oficialProporcional, set: setOficialProporcional, texto: 'Distribución proporcional de padrón y lista', ayuda: 'Si padrón y lista dan distinto número de casillas, ambos se distribuyen proporcionalmente en el número mayor (p. ej., padrón 3 y lista 2: la lista se distribuye en las 3 casillas).' },
+                                     ].map(op => (
+                                         <div key={op.texto} className="flex items-center gap-2 px-1 w-0 min-w-full">
+                                             <button type="button" role="switch" aria-checked={op.valor} onClick={() => op.set(v => !v)} className="flex items-center gap-2 group text-left">
+                                                 <span className={`relative inline-flex shrink-0 w-8 h-[18px] rounded-full transition-colors ${op.valor ? 'bg-pink-600' : 'bg-slate-300 group-hover:bg-slate-400'}`}>
+                                                     <span className={`absolute top-[2px] left-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-transform ${op.valor ? 'translate-x-[14px]' : ''}`} />
+                                                 </span>
+                                                 <span className={`text-[11px] leading-snug font-bold ${op.valor ? 'text-slate-800' : 'text-slate-500 group-hover:text-slate-700'}`}>{op.texto}</span>
+                                             </button>
+                                             <span className="relative group/info">
+                                                 <Info className="w-3.5 h-3.5 text-slate-400 cursor-help" />
+                                                 <span className="pointer-events-none absolute right-0 top-5 w-72 rounded-xl bg-slate-800 text-white text-[11px] font-medium leading-snug px-3.5 py-2.5 shadow-xl opacity-0 group-hover/info:opacity-100 transition-opacity z-50">
+                                                     Solo cambia esta descarga: {op.ayuda}
+                                                 </span>
                                              </span>
-                                             <span className={`text-[11px] leading-snug font-bold ${oficialAjustada ? 'text-slate-800' : 'text-slate-500 group-hover:text-slate-700'}`}>Incluir menores de 100 y distribución proporcional de padrón y lista</span>
-                                         </button>
-                                         <span className="relative group/info">
-                                             <Info className="w-3.5 h-3.5 text-slate-400 cursor-help" />
-                                             <span className="pointer-events-none absolute right-0 top-5 w-72 rounded-xl bg-slate-800 text-white text-[11px] font-medium leading-snug px-3.5 py-2.5 shadow-xl opacity-0 group-hover/info:opacity-100 transition-opacity z-50">
-                                                 Solo cambia esta descarga:<br />
-                                                 • Las básicas de menos de 100 electores que no se instalan salen como una casilla normal.<br />
-                                                 • Si padrón y lista dan distinto número de casillas, ambos se distribuyen proporcionalmente en el número mayor (p. ej., padrón 3 y lista 2: la lista se distribuye en las 3 casillas).
-                                             </span>
-                                         </span>
-                                     </div>
+                                         </div>
+                                     ))}
                                  </div>
                              </div>
                          </div>

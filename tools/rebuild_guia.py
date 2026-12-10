@@ -449,16 +449,20 @@ doc.paragraph([
     ('•  ', False), ('Asignar a otra sección (básicas de menos de 100)', True),
     (' — En Listado de Casillas, una básica que no se instala por tener menos de 100 electores tiene '
      'el botón “Asignar a otra sección”: eliges la sección donde van a votar y su padrón y lista se '
-     'suman a la básica de esa sección (puede subir de casillas); los folios también se generan ahí. '
+     'suman a la básica de esa sección (puede subir de casillas); su lista nominal va completa a la '
+     'casilla básica (B), no se reparte entre las contiguas. Los folios también se generan ahí. '
      'En la Proyección Oficial INE cada una lleva su nota al lado. Si después cambia algo (por ejemplo, '
      'le armas una extraordinaria), la asignación queda “en pausa” con aviso y la puedes quitar.', False),
 ], gap_after=8)
 doc.info_box('IMPORTANTE', [
     ('Dentro de Listado de Casillas, el botón ', False), ('“Proyección Oficial INE”', True),
-    (' es el que se tiene que mandar a la Junta Local — no los otros exportes. Debajo, el interruptor ', False),
-    ('“Incluir menores de 100 y distribución proporcional de padrón y lista”', True),
-    (' genera una versión ajustada (archivo “_ajustada”): las básicas de menos de 100 salen como casilla '
-     'normal y padrón y lista se distribuyen en el mismo número de casillas.', False),
+    (' es el que se tiene que mandar a la Junta Local — no los otros exportes. Debajo hay dos '
+     'interruptores independientes que generan una versión ajustada: ', False),
+    ('“Incluir menores de 100”', True),
+    (' (las básicas de menos de 100 salen como casilla normal) y ', False),
+    ('“Distribución proporcional de padrón y lista”', True),
+    (' (padrón y lista se distribuyen en el mismo número de casillas). El nombre del archivo dice '
+     'cuáles usaste.', False),
 ])
 doc.paragraph([
     ('•  ', False), ('Casillas especiales', True),
